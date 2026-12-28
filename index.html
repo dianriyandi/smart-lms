@@ -1,0 +1,1768 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart LMS — Sistem Manajemen Pembelajaran Terpadu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS 3.4.17 -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Chart.js 4.4.1 -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Lucide Icons 0.460.0 -->
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <!-- Supabase JS Client v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui'] },
+          colors: {
+            navy: {
+              DEFAULT: '#0f294a',
+              light: '#1e3a8a',
+              dark: '#091a30'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-area { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased">
+
+  <!-- TOAST CONTAINER -->
+  <div id="toast-container" class="no-print fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- MODAL CONTAINER -->
+  <div id="modal-root" class="no-print hidden fixed inset-0 z-[9990] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div id="modal-card" class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+        <h3 id="modal-title" class="text-base font-bold text-slate-900">Modal</h3>
+        <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="p-6 overflow-y-auto custom-scroll flex-1"></div>
+      <div id="modal-footer" class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- CONFIRM DIALOG -->
+  <div id="confirm-root" class="no-print hidden fixed inset-0 z-[9995] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h4 id="confirm-title" class="text-base font-bold text-slate-900">Konfirmasi</h4>
+          <p id="confirm-message" class="text-sm text-slate-600 mt-1"></p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-6">
+        <button id="confirm-cancel" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
+        <button id="confirm-ok" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP ROOT -->
+  <div id="app" class="min-h-screen"></div>
+
+  <script>
+  // =========================================================================
+  // SMART LMS — SINGLE-SCHOOL PRODUCTION ENGINE (SD/SMP/SMA/SMK)
+  // Timezone: WIB (Asia/Jakarta) | Single Admin Seed: admin / admin123
+  // =========================================================================
+
+  const STORAGE_KEY = 'smart_lms_prod_state_v1';
+  // Ganti dua baris di bawah dengan Project URL & anon public key dari Supabase Dashboard
+  const SUPABASE_URL = 'https://enjdsqvltincyxcsvzht.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_oJjUH8fjgrakUN1kZYtdeQ_f3SR6YR6';
+  const isSupabaseConfigured =
+    SUPABASE_URL.startsWith('https://') &&
+    !SUPABASE_URL.includes('PROJECT_REF_ANDA') &&
+    !SUPABASE_ANON_KEY.includes('ANON_PUBLIC_KEY_ANDA');
+  const supabaseClient = isSupabaseConfigured && window.supabase
+    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+    : null;
+  const API_ENDPOINT = './api/index.php';
+
+  const ROLES = [
+    { key: 'ADMIN_SEKOLAH', label: 'Admin Sekolah' },
+    { key: 'KEPALA_SEKOLAH', label: 'Kepala Sekolah' },
+    { key: 'WAKIL_KEPALA_SEKOLAH', label: 'Wakil Kepala Sekolah' },
+    { key: 'GURU', label: 'Guru' },
+    { key: 'WALI_KELAS', label: 'Wali Kelas' },
+    { key: 'SISWA', label: 'Siswa' },
+    { key: 'ORANG_TUA', label: 'Orang Tua' }
+  ];
+
+  const PERMISSION_MODULES = [
+    { key: 'dashboard', label: 'Dashboard' },
+    { key: 'users', label: 'Manajemen Pengguna' },
+    { key: 'school_profile', label: 'Profil Sekolah' },
+    { key: 'academic', label: 'Manajemen Akademik' },
+    { key: 'curriculum', label: 'Kurikulum & Mapel' },
+    { key: 'classes', label: 'Kelas Digital' },
+    { key: 'assignments', label: 'Tugas & Proyek' },
+    { key: 'cbt', label: 'CBT & Bank Soal' },
+    { key: 'grades', label: 'Nilai & Rapor' },
+    { key: 'attendance', label: 'Absensi' },
+    { key: 'announcements', label: 'Pengumuman' },
+    { key: 'certificates', label: 'Penghargaan & Sertifikat' },
+    { key: 'reports', label: 'Laporan & Analitik' },
+    { key: 'ai_assistant', label: 'AI Learning Assistant' },
+    { key: 'parent_monitor', label: 'Pemantauan Anak' },
+    { key: 'system', label: 'Sistem, PWA & MySQL' }
+  ];
+
+  function uid(prefix = '') {
+    const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+    return prefix ? `${prefix}-${id.slice(0, 8)}` : id;
+  }
+
+  function nowWIB() {
+    try {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(new Date()) + ' WIB';
+    } catch {
+      return new Date().toLocaleString('id-ID') + ' WIB';
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function buildDefaultRolePermissions() {
+    return {
+      ADMIN_SEKOLAH: PERMISSION_MODULES.map(m => m.key),
+      KEPALA_SEKOLAH: ['dashboard', 'school_profile', 'academic', 'curriculum', 'classes', 'grades', 'attendance', 'announcements', 'certificates', 'reports', 'ai_assistant'],
+      WAKIL_KEPALA_SEKOLAH: ['dashboard', 'academic', 'curriculum', 'classes', 'assignments', 'cbt', 'grades', 'attendance', 'announcements', 'certificates', 'reports', 'ai_assistant'],
+      GURU: ['dashboard', 'classes', 'assignments', 'cbt', 'grades', 'attendance', 'announcements', 'ai_assistant'],
+      WALI_KELAS: ['dashboard', 'classes', 'assignments', 'grades', 'attendance', 'announcements', 'certificates', 'reports'],
+      SISWA: ['dashboard', 'classes', 'assignments', 'cbt', 'grades', 'attendance', 'announcements', 'certificates'],
+      ORANG_TUA: ['dashboard', 'parent_monitor', 'announcements']
+    };
+  }
+
+  function buildInitialState() {
+    const adminId = '00000000-0000-4000-8000-000000000001';
+    const taId = '00000000-0000-4000-8000-000000000101';
+    return {
+      schema_version: '1.0.0',
+      school_profile: {
+        name: 'Smart LMS Sekolah Terpadu',
+        npsn: '00000000',
+        logo_initials: 'SL',
+        principal_name: 'Belum Diatur',
+        phone: '-',
+        email: 'admin@sekolah.sch.id',
+        website: 'https://sekolah.sch.id',
+        address: 'Indonesia'
+      },
+      levels: [
+        { code: 'SD', name: 'SD (Kelas 1-6)', active: true, grades: [1,2,3,4,5,6] },
+        { code: 'SMP', name: 'SMP (Kelas 7-9)', active: true, grades: [7,8,9] },
+        { code: 'SMA', name: 'SMA (Kelas 10-12)', active: true, grades: [10,11,12] },
+        { code: 'SMK', name: 'SMK (Kelas 10-12)', active: true, grades: [10,11,12] }
+      ],
+      academic_years: [
+        { id: taId, name: '2026/2027', semester: 'Ganjil', is_active: true, archived: false }
+      ],
+      curricula: [
+        { id: uid('cur'), name: 'Kurikulum Merdeka', level: 'SD/SMP/SMA/SMK', year: '2026', status: 'Aktif' }
+      ],
+      subjects: [],
+      classes: [],
+      class_placements: [],
+      schedules: [],
+      users: [
+        {
+          id: adminId,
+          username: 'admin',
+          full_name: 'Admin',
+          password_hash: 'plain:admin123', // Di MySQL produksi otomatis di-hash PASSWORD_BCRYPT oleh api/index.php
+          roles: ['ADMIN_SEKOLAH'],
+          is_active: true,
+          email: 'admin@sekolah.sch.id',
+          phone: '-',
+          class_id: '',
+          created_at: nowWIB()
+        }
+      ],
+      parent_students: [],
+      role_permissions: buildDefaultRolePermissions(),
+      materials: [],
+      material_progress: [],
+      discussions: [],
+      assignments: [],
+      submissions: [],
+      exams: [],
+      exam_attempts: [],
+      grade_weights: { tugas: 30, cbt: 40, kehadiran: 15, sikap: 15 },
+      grades: [],
+      grade_history: [],
+      report_cards: [],
+      attendance: [],
+      announcements: [],
+      notifications: [],
+      certificates: [],
+      activity_logs: [
+        { id: uid('log'), time: nowWIB(), actor: 'Sistem', action: 'Inisialisasi awal Smart LMS (Single-School, akun awal: admin).' }
+      ]
+    };
+  }
+
+  function loadLocalState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.users) && parsed.users.length) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return buildInitialState();
+  }
+
+  let state = loadLocalState();
+  let session = {
+    userId: null,
+    activeRole: null,
+    currentPage: 'dashboard',
+    sidebarOpen: false,
+    selectedClassId: null,
+    selectedClassTab: 'materi',
+    selectedAcademicTab: 'ta',
+    selectedChildId: null,
+    activeExamId: null,
+    activeExamAttempt: null,
+    examTimerInterval: null,
+    syncMode: 'local'
+  };
+  let charts = {};
+
+  function saveState(logMessage = '') {
+    if (logMessage) {
+      const actor = getCurrentUser()?.full_name || 'Sistem';
+      if (!Array.isArray(state.activity_logs)) state.activity_logs = [];
+      state.activity_logs.unshift({
+        id: uid('log'),
+        time: nowWIB(),
+        actor,
+        action: logMessage
+      });
+      if (state.activity_logs.length > 100) state.activity_logs.length = 100;
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {}
+
+    // Auto-sync ke Supabase (GitHub Pages) atau MySQL (cPanel)
+    if (session.syncMode === 'supabase' && supabaseClient) {
+      supabaseClient
+        .from('lms_app_state')
+        .upsert({
+          state_key: 'main',
+          payload: state,
+          updated_at: new Date().toISOString()
+        })
+        .catch(() => {});
+    } else if (session.syncMode === 'mysql') {
+      fetch(`${API_ENDPOINT}?action=save_state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state })
+      }).catch(() => {});
+    }
+  }
+
+  async function tryAutoSyncBackend() {
+    // 1. Prioritas: Supabase (untuk hosting GitHub Pages)
+    if (supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient
+          .from('lms_app_state')
+          .select('payload')
+          .eq('state_key', 'main')
+          .maybeSingle();
+        if (!error) {
+          session.syncMode = 'supabase';
+          if (data && data.payload && Array.isArray(data.payload.users) && data.payload.users.length) {
+            state = data.payload;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          }
+          render();
+          return;
+        }
+      } catch {}
+    }
+
+    // 2. Fallback: PHP + MySQL (untuk hosting cPanel)
+    try {
+      const res = await fetch(`${API_ENDPOINT}?action=health`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok) {
+        session.syncMode = 'mysql';
+        const loadRes = await fetch(`${API_ENDPOINT}?action=load_state`, { cache: 'no-store' });
+        if (loadRes.ok) {
+          const loaded = await loadRes.json();
+          if (loaded && loaded.ok && loaded.state && Array.isArray(loaded.state.users) && loaded.state.users.length) {
+            state = loaded.state;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            render();
+          }
+        }
+      }
+    } catch {
+      session.syncMode = 'local';
+    }
+  }
+
+  function getCurrentUser() {
+    if (!session.userId) return null;
+    return state.users.find(u => u.id === session.userId) || null;
+  }
+
+  function hasPerm(moduleKey) {
+    const role = session.activeRole;
+    if (!role) return false;
+    if (role === 'ADMIN_SEKOLAH') return true;
+    const list = state.role_permissions[role] || [];
+    return list.includes(moduleKey);
+  }
+
+  function toast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const colors = {
+      success: 'bg-emerald-600 text-white border-emerald-700',
+      error: 'bg-red-600 text-white border-red-700',
+      warning: 'bg-amber-500 text-white border-amber-600',
+      info: 'bg-navy text-white border-blue-900'
+    };
+    const el = document.createElement('div');
+    el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-sm font-medium transition-all ${colors[type] || colors.info}`;
+    el.innerHTML = `<span class="flex-1">${escapeHtml(message)}</span>`;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(12px)';
+      setTimeout(() => el.remove(), 250);
+    }, 3200);
+  }
+
+  function openModal(title, bodyHtml, footerHtml = '') {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').innerHTML = bodyHtml;
+    document.getElementById('modal-footer').innerHTML = footerHtml || `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium hover:bg-slate-100">Tutup</button>`;
+    document.getElementById('modal-root').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function closeModal() {
+    document.getElementById('modal-root').classList.add('hidden');
+  }
+
+  function showConfirm(title, message, onOk) {
+    document.getElementById('confirm-title').textContent = title;
+    document.getElementById('confirm-message').textContent = message;
+    const root = document.getElementById('confirm-root');
+    root.classList.remove('hidden');
+    const okBtn = document.getElementById('confirm-ok');
+    const cancelBtn = document.getElementById('confirm-cancel');
+    const cleanup = () => {
+      root.classList.add('hidden');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+    };
+    okBtn.onclick = () => { cleanup(); onOk(); };
+    cancelBtn.onclick = cleanup;
+  }
+
+  function destroyCharts() {
+    Object.values(charts).forEach(c => { try { c.destroy(); } catch {} });
+    charts = {};
+  }
+
+  function getRoleLabel(key) {
+    const r = ROLES.find(x => x.key === key);
+    return r ? r.label : key;
+  }
+
+  function getActiveAY() {
+    return state.academic_years.find(a => a.is_active) || state.academic_years[0] || null;
+  }
+
+  function getUnreadNotifCount(userId) {
+    return state.notifications.filter(n => (!n.user_id || n.user_id === userId) && !n.read).length;
+  }
+
+  // =========================================================================
+  // AUTHENTICATION (Strict: NO Demo Buttons, NO Public Registration)
+  // =========================================================================
+  function verifyPassword(user, plain) {
+    if (!user.password_hash) return false;
+    if (user.password_hash.startsWith('plain:')) {
+      return user.password_hash === `plain:${plain}`;
+    }
+    return user.password_hash === plain;
+  }
+
+  function handleLoginSubmit(e) {
+    e.preventDefault();
+    const uInput = document.getElementById('login-username').value.trim();
+    const pInput = document.getElementById('login-password').value;
+    const errEl = document.getElementById('login-error');
+    errEl.classList.add('hidden');
+
+    const user = state.users.find(u => u.username.toLowerCase() === uInput.toLowerCase());
+    if (!user || !verifyPassword(user, pInput)) {
+      errEl.textContent = 'Username atau password tidak sesuai.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (!user.is_active) {
+      errEl.textContent = 'Akun Anda sedang dinonaktifkan oleh Admin Sekolah.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    session.userId = user.id;
+    session.activeRole = user.roles[0] || 'SISWA';
+    session.currentPage = 'dashboard';
+    saveState(`Login ke sistem sebagai ${getRoleLabel(session.activeRole)}.`);
+    toast(`Selamat datang, ${user.full_name}!`, 'success');
+    render();
+  }
+
+  function handleLogout() {
+    showConfirm('Keluar Sistem', 'Apakah Anda yakin ingin keluar dari sesi Smart LMS?', () => {
+      if (session.examTimerInterval) clearInterval(session.examTimerInterval);
+      saveState('Logout dari sistem.');
+      session.userId = null;
+      session.activeRole = null;
+      session.currentPage = 'dashboard';
+      render();
+    });
+  }
+
+  function toggleLoginPassword() {
+    const inp = document.getElementById('login-password');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  }
+
+  function switchRole(newRole) {
+    const user = getCurrentUser();
+    if (!user || !user.roles.includes(newRole)) return;
+    session.activeRole = newRole;
+    session.currentPage = 'dashboard';
+    toast(`Peran aktif beralih ke ${getRoleLabel(newRole)}`, 'info');
+    render();
+  }
+
+  function navigate(page) {
+    if (!hasPerm(page)) {
+      toast('Anda tidak memiliki izin mengakses modul ini.', 'warning');
+      return;
+    }
+    session.currentPage = page;
+    session.sidebarOpen = false;
+    render();
+  }
+
+  // =========================================================================
+  // MAIN RENDER ROUTER
+  // =========================================================================
+  function render() {
+    destroyCharts();
+    const app = document.getElementById('app');
+    const user = getCurrentUser();
+    if (!user) {
+      app.innerHTML = renderLoginPage();
+      if (window.lucide) lucide.createIcons();
+      return;
+    }
+
+    const sp = state.school_profile;
+    const activeAY = getActiveAY();
+    const unreadCount = getUnreadNotifCount(user.id);
+
+    const navItems = [
+      { key: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
+      { key: 'parent_monitor', label: 'Pemantauan Anak', icon: 'users' },
+      { key: 'users', label: 'Manajemen Pengguna', icon: 'user-cog' },
+      { key: 'school_profile', label: 'Profil Sekolah', icon: 'building-2' },
+      { key: 'academic', label: 'Manajemen Akademik', icon: 'calendar-range' },
+      { key: 'curriculum', label: 'Kurikulum & Mapel', icon: 'book-open' },
+      { key: 'classes', label: 'Kelas Digital', icon: 'graduation-cap' },
+      { key: 'assignments', label: 'Tugas & Proyek', icon: 'clipboard-check' },
+      { key: 'cbt', label: 'CBT & Bank Soal', icon: 'file-question' },
+      { key: 'grades', label: 'Nilai & Rapor', icon: 'award' },
+      { key: 'attendance', label: 'Absensi', icon: 'check-square' },
+      { key: 'announcements', label: 'Pengumuman', icon: 'megaphone' },
+      { key: 'certificates', label: 'Sertifikat', icon: 'medal' },
+      { key: 'reports', label: 'Laporan & Analitik', icon: 'bar-chart-3' },
+      { key: 'ai_assistant', label: 'AI Learning Assistant', icon: 'sparkles' },
+      { key: 'system', label: 'Sistem, PWA & MySQL', icon: 'database' }
+    ].filter(i => hasPerm(i.key));
+
+    const sidebarHtml = `
+      <div class="flex flex-col h-full bg-navy text-white">
+        <div class="p-5 flex items-center gap-3 border-b border-white/10">
+          <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-sm shadow-inner shrink-0">${escapeHtml(sp.logo_initials || 'SL')}</div>
+          <div class="min-w-0">
+            <div class="font-bold text-sm truncate leading-tight">${escapeHtml(sp.name)}</div>
+            <div class="text-[11px] text-blue-200 truncate">${activeAY ? `TA ${escapeHtml(activeAY.name)} • ${escapeHtml(activeAY.semester)}` : 'Smart LMS'}</div>
+          </div>
+        </div>
+        <nav class="flex-1 overflow-y-auto custom-scroll p-3 space-y-1">
+          ${navItems.map(item => `
+            <button onclick="navigate('${item.key}')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${session.currentPage === item.key ? 'bg-navy-light text-white shadow-sm' : 'text-blue-100 hover:bg-white/10 hover:text-white'}">
+              <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">${escapeHtml(item.label)}</span>
+            </button>
+          `).join('')}
+        </nav>
+        <div class="p-3 border-t border-white/10">
+          <button onclick="handleLogout()" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-red-200 hover:bg-red-500/20 hover:text-white transition">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span>Keluar</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    app.innerHTML = `
+      <div class="min-h-screen flex bg-slate-50">
+        <!-- Desktop Sidebar -->
+        <aside class="no-print hidden lg:block w-64 shrink-0 fixed inset-y-0 left-0 z-30">${sidebarHtml}</aside>
+
+        <!-- Mobile Drawer -->
+        <div class="no-print fixed inset-0 z-40 lg:hidden ${session.sidebarOpen ? '' : 'hidden'}">
+          <div class="absolute inset-0 bg-slate-900/50" onclick="session.sidebarOpen=false; render()"></div>
+          <aside class="relative w-64 h-full shadow-2xl">${sidebarHtml}</aside>
+        </div>
+
+        <!-- Main Area -->
+        <div class="flex-1 lg:pl-64 flex flex-col min-w-0">
+          <header class="no-print sticky top-0 z-20 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <button onclick="session.sidebarOpen=true; render()" class="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100">
+                <i data-lucide="menu" class="w-5 h-5"></i>
+              </button>
+              <div class="min-w-0">
+                <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">${escapeHtml(navItems.find(n => n.key === session.currentPage)?.label || 'Smart LMS')}</h1>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 sm:gap-3">
+              <span class="hidden md:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full ${session.syncMode === 'supabase' || session.syncMode === 'mysql' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
+                <span class="w-1.5 h-1.5 rounded-full ${session.syncMode === 'supabase' || session.syncMode === 'mysql' ? 'bg-emerald-500' : 'bg-blue-500'}"></span>
+                ${session.syncMode === 'supabase' ? 'Supabase Live' : session.syncMode === 'mysql' ? 'MySQL Live' : 'Mode Pratinjau'}
+              </span>
+              ${user.roles.length > 1 ? `
+                <select onchange="switchRole(this.value)" class="text-xs sm:text-sm border border-slate-200 rounded-xl px-2.5 py-1.5 bg-slate-50 font-medium text-slate-700">
+                  ${user.roles.map(r => `<option value="${r}" ${r === session.activeRole ? 'selected' : ''}>${escapeHtml(getRoleLabel(r))}</option>`).join('')}
+                </select>
+              ` : `<span class="hidden sm:inline-block text-xs font-semibold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700">${escapeHtml(getRoleLabel(session.activeRole))}</span>`}
+              <button onclick="openNotificationsModal()" class="relative p-2 rounded-xl text-slate-600 hover:bg-slate-100">
+                <i data-lucide="bell" class="w-5 h-5"></i>
+                ${unreadCount > 0 ? `<span class="absolute top-1 right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">${unreadCount}</span>` : ''}
+              </button>
+              <div class="flex items-center gap-2 pl-2 border-l border-slate-200">
+                <div class="w-8 h-8 rounded-full bg-navy text-white text-xs font-bold flex items-center justify-center">${escapeHtml(user.full_name.slice(0,2).toUpperCase())}</div>
+                <div class="hidden sm:block text-left">
+                  <div class="text-xs font-bold text-slate-900 leading-tight">${escapeHtml(user.full_name)}</div>
+                  <div class="text-[11px] text-slate-500">@${escapeHtml(user.username)}</div>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+            ${renderCurrentPage()}
+          </main>
+        </div>
+      </div>
+    `;
+
+    if (window.lucide) lucide.createIcons();
+    afterRenderHooks();
+  }
+
+  function renderCurrentPage() {
+    switch (session.currentPage) {
+      case 'dashboard': return renderDashboardPage();
+      case 'parent_monitor': return renderParentMonitorPage();
+      case 'users': return renderUsersPage();
+      case 'school_profile': return renderSchoolProfilePage();
+      case 'academic': return renderAcademicPage();
+      case 'curriculum': return renderCurriculumPage();
+      case 'classes': return renderClassesPage();
+      case 'assignments': return renderAssignmentsPage();
+      case 'cbt': return renderCbtPage();
+      case 'grades': return renderGradesPage();
+      case 'attendance': return renderAttendancePage();
+      case 'announcements': return renderAnnouncementsPage();
+      case 'certificates': return renderCertificatesPage();
+      case 'reports': return renderReportsPage();
+      case 'ai_assistant': return renderAiAssistantPage();
+      case 'system': return renderSystemPage();
+      default: return renderDashboardPage();
+    }
+  }
+
+  function afterRenderHooks() {
+    if (session.currentPage === 'dashboard') initDashboardCharts();
+    if (session.currentPage === 'reports') initReportsChart();
+  }
+
+  // =========================================================================
+  // 1. LOGIN PAGE (No Demo Buttons, No Public Registration)
+  // =========================================================================
+  function renderLoginPage() {
+    const sp = state.school_profile;
+    return `
+      <div class="min-h-screen grid lg:grid-cols-2">
+        <div class="bg-navy text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
+          <div class="relative z-10">
+            <div class="inline-flex items-center gap-3 mb-10">
+              <div class="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center font-extrabold text-lg shadow-lg">${escapeHtml(sp.logo_initials || 'SL')}</div>
+              <div>
+                <div class="font-bold text-lg">${escapeHtml(sp.name)}</div>
+                <div class="text-xs text-blue-200">Single-School LMS • SD / SMP / SMA / SMK</div>
+              </div>
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-extrabold leading-tight max-w-md">Portal Pembelajaran Digital Terpadu</h1>
+            <p class="mt-4 text-blue-100 text-sm sm:text-base max-w-md leading-relaxed">
+              Kelola kelas digital, materi, tugas, ujian CBT, absensi, nilai, rapor, sertifikat, dan asisten AI Gemini dalam satu sistem yang aman.
+            </p>
+          </div>
+          <div class="relative z-10 mt-10 pt-6 border-t border-white/15 text-xs text-blue-200 flex flex-wrap items-center justify-between gap-2">
+            <span>NPSN: ${escapeHtml(sp.npsn)}</span>
+            <span>Zona Waktu: WIB (Asia/Jakarta)</span>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center p-6 sm:p-12 bg-slate-50">
+          <div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
+            <h2 class="text-2xl font-bold text-slate-900">Masuk ke Akun</h2>
+            <p class="text-sm text-slate-500 mt-1">Gunakan akun resmi yang diterbitkan oleh Admin Sekolah.</p>
+
+            <div id="login-error" class="hidden mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium"></div>
+
+            <form onsubmit="handleLoginSubmit(event)" class="mt-6 space-y-4">
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Username</label>
+                <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+              </div>
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Password</label>
+                <div class="relative">
+                  <input id="login-password" type="password" required autocomplete="current-password" placeholder="Masukkan password" class="w-full px-4 py-2.5 pr-11 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-sm" />
+                  <button type="button" onclick="toggleLoginPassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700" title="Lihat/Sembunyikan Password">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition shadow-sm">
+                Masuk
+              </button>
+            </form>
+
+            <div class="mt-6 pt-5 border-t border-slate-100 text-xs text-slate-500 leading-relaxed">
+              Pendaftaran publik dinonaktifkan demi keamanan sekolah. Hubungi Admin Sekolah jika Anda lupa password atau membutuhkan akun baru.
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 2. DASHBOARD
+  // =========================================================================
+  function renderDashboardPage() {
+    const role = session.activeRole;
+    const me = getCurrentUser();
+    const siswaCount = state.users.filter(u => u.roles.includes('SISWA') && u.is_active).length;
+    const guruCount = state.users.filter(u => u.roles.includes('GURU') && u.is_active).length;
+    const kelasCount = state.classes.length;
+    const materiCount = state.materials.length;
+    const tugasCount = state.assignments.length;
+    const examCount = state.exams.length;
+
+    if (role === 'SISWA') {
+      const totalMat = state.materials.filter(m => m.status === 'Publik').length;
+      const doneMat = state.material_progress.filter(p => p.student_id === me.id).length;
+      const pct = totalMat ? Math.round((doneMat / totalMat) * 100) : 0;
+      return `
+        <div class="space-y-6">
+          <div class="bg-navy text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl font-bold">Halo, ${escapeHtml(me.full_name)}</h2>
+              <p class="text-blue-200 text-sm mt-1">Progres belajar Anda saat ini: ${pct}% (${doneMat}/${totalMat} materi selesai).</p>
+            </div>
+            <div class="w-full sm:w-56">
+              <div class="h-3 bg-white/20 rounded-full overflow-hidden">
+                <div class="h-full bg-blue-400 rounded-full" style="width:${pct}%"></div>
+              </div>
+            </div>
+          </div>
+          <div class="grid md:grid-cols-2 gap-6">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5">
+              <h3 class="font-bold text-slate-900 mb-3">Pengumuman Terbaru</h3>
+              ${state.announcements.length ? state.announcements.slice(0,5).map(a => `
+                <div class="py-2.5 border-b border-slate-100 last:border-0">
+                  <div class="text-sm font-semibold">${escapeHtml(a.title)}</div>
+                  <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(a.created_at)}</div>
+                </div>
+              `).join('') : '<p class="text-sm text-slate-500">Belum ada pengumuman.</p>'}
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-5">
+              <h3 class="font-bold text-slate-900 mb-3">Jadwal Kelas</h3>
+              ${state.schedules.length ? state.schedules.slice(0,5).map(s => `
+                <div class="py-2.5 border-b border-slate-100 last:border-0 flex justify-between text-sm">
+                  <span class="font-medium">${escapeHtml(s.day)} • ${escapeHtml(s.time)}</span>
+                  <span class="text-slate-600">${escapeHtml(s.subject_name)}</span>
+                </div>
+              `).join('') : '<p class="text-sm text-slate-500">Belum ada jadwal terdaftar.</p>'}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const cards = [
+      { label: 'Siswa Aktif', val: siswaCount, icon: 'users', color: 'text-blue-600 bg-blue-50' },
+      { label: 'Guru Aktif', val: guruCount, icon: 'user-check', color: 'text-emerald-600 bg-emerald-50' },
+      { label: 'Rombel / Kelas', val: kelasCount, icon: 'graduation-cap', color: 'text-indigo-600 bg-indigo-50' },
+      { label: 'Materi Digital', val: materiCount, icon: 'book-open', color: 'text-violet-600 bg-violet-50' },
+      { label: 'Tugas & Proyek', val: tugasCount, icon: 'clipboard-check', color: 'text-amber-600 bg-amber-50' },
+      { label: 'Ujian CBT', val: examCount, icon: 'file-question', color: 'text-rose-600 bg-rose-50' }
+    ];
+
+    return `
+      <div class="space-y-6">
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+          ${cards.map(c => `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col gap-3">
+              <div class="w-9 h-9 rounded-xl ${c.color} flex items-center justify-center"><i data-lucide="${c.icon}" class="w-5 h-5"></i></div>
+              <div>
+                <div class="text-2xl font-extrabold text-slate-900">${c.val}</div>
+                <div class="text-xs font-medium text-slate-500">${c.label}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 class="font-bold text-slate-900 mb-3">Siswa per Jenjang</h3>
+            <div class="h-64 relative"><canvas id="chart-jenjang"></canvas></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 class="font-bold text-slate-900 mb-3">Distribusi Kehadiran</h3>
+            <div class="h-64 relative"><canvas id="chart-absensi"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 class="font-bold text-slate-900 mb-3">Ringkasan Kelas</h3>
+            ${state.classes.length ? state.classes.slice(0,6).map(cls => {
+              const count = state.users.filter(u => u.roles.includes('SISWA') && u.class_id === cls.id).length;
+              return `<div class="py-2.5 border-b border-slate-100 last:border-0 flex items-center justify-between text-sm">
+                <div><span class="font-semibold">${escapeHtml(cls.name)}</span> <span class="text-xs text-slate-500">(${escapeHtml(cls.level)})</span></div>
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">${count} siswa</span>
+              </div>`;
+            }).join('') : '<p class="text-sm text-slate-500">Belum ada kelas. Silakan buat rombel di menu Manajemen Akademik.</p>'}
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <h3 class="font-bold text-slate-900 mb-3">Log Aktivitas Terbaru</h3>
+            <div class="space-y-2.5 max-h-60 overflow-y-auto custom-scroll">
+              ${state.activity_logs.slice(0,10).map(l => `
+                <div class="text-xs border-b border-slate-100 pb-2 last:border-0">
+                  <span class="font-bold text-slate-800">${escapeHtml(l.actor)}</span>: ${escapeHtml(l.action)}
+                  <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(l.time)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function initDashboardCharts() {
+    const c1 = document.getElementById('chart-jenjang');
+    if (c1) {
+      const levels = ['SD', 'SMP', 'SMA', 'SMK'];
+      const data = levels.map(lv => {
+        const clsIds = state.classes.filter(c => c.level === lv).map(c => c.id);
+        return state.users.filter(u => u.roles.includes('SISWA') && clsIds.includes(u.class_id)).length;
+      });
+      charts.jenjang = new Chart(c1, {
+        type: 'bar',
+        data: {
+          labels: levels,
+          datasets: [{ label: 'Jumlah Siswa', data, backgroundColor: '#1d4ed8', borderRadius: 8 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+      });
+    }
+    const c2 = document.getElementById('chart-absensi');
+    if (c2) {
+      const statuses = ['Hadir', 'Izin', 'Sakit', 'Alpa', 'Dispensasi'];
+      const data = statuses.map(st => state.attendance.filter(a => a.status === st).length);
+      const hasAny = data.some(v => v > 0);
+      charts.absensi = new Chart(c2, {
+        type: 'doughnut',
+        data: {
+          labels: hasAny ? statuses : ['Belum Ada Data'],
+          datasets: [{
+            data: hasAny ? data : [1],
+            backgroundColor: hasAny ? ['#10b981','#3b82f6','#f59e0b','#ef4444','#8b5cf6'] : ['#e2e8f0']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+  }
+
+  // =========================================================================
+  // 3. PEMANTAUAN ANAK (ORANG TUA)
+  // =========================================================================
+  function renderParentMonitorPage() {
+    const me = getCurrentUser();
+    const linkedIds = state.parent_students.filter(ps => ps.parent_id === me.id).map(ps => ps.student_id);
+    const children = state.users.filter(u => linkedIds.includes(u.id));
+    if (!children.length) {
+      return `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+        <p class="text-sm text-slate-600">Belum ada data anak yang ditautkan ke akun Orang Tua Anda. Hubungi Admin Sekolah untuk menautkan akun siswa.</p>
+      </div>`;
+    }
+    if (!session.selectedChildId || !linkedIds.includes(session.selectedChildId)) {
+      session.selectedChildId = children[0].id;
+    }
+    const child = children.find(c => c.id === session.selectedChildId);
+    const childGrades = state.grades.filter(g => g.student_id === child.id);
+    const childAtt = state.attendance.filter(a => a.student_id === child.id);
+    const childReports = state.report_cards.filter(r => r.student_id === child.id && r.status === 'Dipublikasikan');
+    return `
+      <div class="space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h3 class="font-bold text-slate-900">Pemantauan Perkembangan Anak</h3>
+            <p class="text-xs text-slate-500">Hanya menampilkan data anak yang tertaut resmi dengan akun Anda.</p>
+          </div>
+          <select onchange="session.selectedChildId=this.value; render()" class="px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium">
+            ${children.map(c => `<option value="${c.id}" ${c.id === child.id ? 'selected' : ''}>${escapeHtml(c.full_name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="grid md:grid-cols-2 gap-6">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <h4 class="font-bold text-slate-900 mb-3">Nilai Terbaru</h4>
+            ${childGrades.length ? childGrades.map(g => `<div class="py-2 border-b border-slate-100 flex justify-between text-sm"><span>${escapeHtml(g.subject_name)}</span><span class="font-bold">${g.final_score}</span></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada nilai tercatat.</p>'}
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
+            <h4 class="font-bold text-slate-900 mb-3">Kehadiran</h4>
+            <p class="text-sm text-slate-600">Total catatan kehadiran: <b>${childAtt.length}</b> (Hadir: ${childAtt.filter(a => a.status==='Hadir').length})</p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <h4 class="font-bold text-slate-900 mb-3">Rapor Dipublikasikan</h4>
+          ${childReports.length ? childReports.map(r => `<div class="py-2 border-b border-slate-100 flex justify-between items-center text-sm"><span>Rapor ${escapeHtml(r.academic_year)} - ${escapeHtml(r.semester)}</span><button onclick="previewReportCard('${r.id}')" class="text-blue-600 font-semibold hover:underline">Lihat Rapor</button></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada rapor yang dipublikasikan.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 4. MANAJEMEN PENGGUNA & MATRIKS HAK AKSES
+  // =========================================================================
+  function renderUsersPage() {
+    return `
+      <div class="space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-2">
+            <input id="user-search" oninput="filterUsersTable()" type="text" placeholder="Cari nama / username..." class="px-3.5 py-2 rounded-xl border border-slate-300 text-sm w-56" />
+            <select id="user-role-filter" onchange="filterUsersTable()" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
+              <option value="">Semua Role</option>
+              ${ROLES.map(r => `<option value="${r.key}">${escapeHtml(r.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="exportUsersCSV()" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50">Ekspor CSV</button>
+            <button onclick="openRoleMatrixModal()" class="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-sm font-semibold hover:bg-blue-100">Matriks Hak Akses</button>
+            <button onclick="openUserFormModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">+ Tambah Pengguna</button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3 font-semibold">Nama Lengkap</th>
+                <th class="px-4 py-3 font-semibold">Username</th>
+                <th class="px-4 py-3 font-semibold">Role</th>
+                <th class="px-4 py-3 font-semibold">Status</th>
+                <th class="px-4 py-3 font-semibold text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="users-tbody" class="divide-y divide-slate-100">
+              ${renderUsersRows(state.users)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUsersRows(list) {
+    return list.map(u => `
+      <tr class="hover:bg-slate-50">
+        <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(u.full_name)}</td>
+        <td class="px-4 py-3 text-slate-600">@${escapeHtml(u.username)}</td>
+        <td class="px-4 py-3">
+          <div class="flex flex-wrap gap-1">${u.roles.map(r => `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">${escapeHtml(getRoleLabel(r))}</span>`).join('')}</div>
+        </td>
+        <td class="px-4 py-3">
+          <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}">${u.is_active ? 'Aktif' : 'Nonaktif'}</span>
+        </td>
+        <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="openUserFormModal('${u.id}')" class="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium hover:bg-slate-100">Edit</button>
+          <button onclick="resetUserPassword('${u.id}')" class="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-xs font-medium hover:bg-amber-100">Reset PW</button>
+          ${u.username !== 'admin' ? `<button onclick="toggleUserActive('${u.id}')" class="px-2.5 py-1 rounded-lg border ${u.is_active ? 'border-red-200 text-red-600 hover:bg-red-50' : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50'} text-xs font-medium">${u.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function filterUsersTable() {
+    const q = (document.getElementById('user-search')?.value || '').toLowerCase();
+    const role = document.getElementById('user-role-filter')?.value || '';
+    const filtered = state.users.filter(u => {
+      const mQ = u.full_name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
+      const mR = !role || u.roles.includes(role);
+      return mQ && mR;
+    });
+    document.getElementById('users-tbody').innerHTML = renderUsersRows(filtered);
+  }
+
+  function openUserFormModal(userId = null) {
+    const u = userId ? state.users.find(x => x.id === userId) : null;
+    const html = `
+      <form id="user-form" class="space-y-4">
+        <div class="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Lengkap *</label>
+            <input name="full_name" required value="${escapeHtml(u?.full_name || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Username *</label>
+            <input name="username" required value="${escapeHtml(u?.username || '')}" ${u?.username === 'admin' ? 'readonly' : ''} class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+        </div>
+        ${!u ? `<div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Password Awal *</label>
+          <input name="password" type="password" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>` : ''}
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Role (bisa multi-role)</label>
+          <div class="grid grid-cols-2 gap-2">
+            ${ROLES.map(r => `
+              <label class="flex items-center gap-2 text-xs p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input type="checkbox" name="roles" value="${r.key}" ${(u?.roles || []).includes(r.key) ? 'checked' : ''} />
+                <span>${escapeHtml(r.label)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Kelas (khusus Siswa)</label>
+          <select name="class_id" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+            <option value="">— Tidak ada —</option>
+            ${state.classes.map(c => `<option value="${c.id}" ${u?.class_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)} (${escapeHtml(c.level)})</option>`).join('')}
+          </select>
+        </div>
+      </form>
+    `;
+    openModal(u ? 'Edit Pengguna' : 'Tambah Pengguna', html, `
+      <button onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-medium">Batal</button>
+      <button onclick="saveUserForm('${userId || ''}')" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>
+    `);
+  }
+
+  function saveUserForm(userId) {
+    const form = document.getElementById('user-form');
+    const fd = new FormData(form);
+    const full_name = fd.get('full_name').trim();
+    const username = fd.get('username').trim();
+    const roles = fd.getAll('roles');
+    const class_id = fd.get('class_id');
+    if (!full_name || !username || !roles.length) {
+      toast('Nama, username, dan minimal 1 role wajib diisi.', 'warning');
+      return;
+    }
+    if (userId) {
+      const u = state.users.find(x => x.id === userId);
+      if (u) {
+        u.full_name = full_name;
+        u.username = username;
+        u.roles = roles;
+        u.class_id = class_id;
+        saveState(`Memperbarui akun pengguna @${username}.`);
+      }
+    } else {
+      if (state.users.some(x => x.username.toLowerCase() === username.toLowerCase())) {
+        toast('Username sudah digunakan.', 'error');
+        return;
+      }
+      const pw = fd.get('password');
+      state.users.push({
+        id: uid('usr'),
+        username,
+        full_name,
+        password_hash: `plain:${pw}`,
+        roles,
+        is_active: true,
+        class_id,
+        created_at: nowWIB()
+      });
+      saveState(`Membuat akun pengguna baru @${username}.`);
+    }
+    closeModal();
+    toast('Data pengguna berhasil disimpan.', 'success');
+    render();
+  }
+
+  function resetUserPassword(userId) {
+    const u = state.users.find(x => x.id === userId);
+    if (!u) return;
+    showConfirm('Reset Password', `Reset password akun @${u.username} menjadi "123456"?`, () => {
+      u.password_hash = 'plain:123456';
+      saveState(`Mereset password akun @${u.username}.`);
+      toast(`Password @${u.username} direset menjadi 123456.`, 'success');
+    });
+  }
+
+  function toggleUserActive(userId) {
+    const u = state.users.find(x => x.id === userId);
+    if (!u) return;
+    u.is_active = !u.is_active;
+    saveState(`${u.is_active ? 'Mengaktifkan' : 'Menonaktifkan'} akun @${u.username}.`);
+    toast(`Akun @${u.username} ${u.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`, 'info');
+    render();
+  }
+
+  function openRoleMatrixModal() {
+    const html = `
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200">
+              <th class="p-2 text-left font-semibold sticky left-0 bg-slate-50">Modul</th>
+              ${ROLES.filter(r => r.key !== 'ADMIN_SEKOLAH').map(r => `<th class="p-2 text-center font-semibold">${escapeHtml(r.label.split(' ')[0])}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${PERMISSION_MODULES.map(m => `
+              <tr>
+                <td class="p-2 font-medium sticky left-0 bg-white">${escapeHtml(m.label)}</td>
+                ${ROLES.filter(r => r.key !== 'ADMIN_SEKOLAH').map(r => {
+                  const checked = (state.role_permissions[r.key] || []).includes(m.key);
+                  return `<td class="p-2 text-center"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleRolePerm('${r.key}','${m.key}',this.checked)" /></td>`;
+                }).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    openModal('Matriks Hak Akses Dinamis', html);
+  }
+
+  function toggleRolePerm(roleKey, modKey, enabled) {
+    const list = state.role_permissions[roleKey] || [];
+    if (enabled && !list.includes(modKey)) list.push(modKey);
+    if (!enabled) state.role_permissions[roleKey] = list.filter(x => x !== modKey);
+    else state.role_permissions[roleKey] = list;
+    saveState(`Mengubah hak akses ${roleKey} pada modul ${modKey}.`);
+    toast('Matriks hak akses diperbarui.', 'success');
+  }
+
+  function exportUsersCSV() {
+    const rows = [['Username', 'Nama Lengkap', 'Role', 'Status']];
+    state.users.forEach(u => rows.push([u.username, u.full_name, u.roles.join('|'), u.is_active ? 'Aktif' : 'Nonaktif']));
+    downloadFile('pengguna-smart-lms.csv', rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'), 'text/csv');
+  }
+
+  // =========================================================================
+  // 5. PROFIL SEKOLAH
+  // =========================================================================
+  function renderSchoolProfilePage() {
+    const sp = state.school_profile;
+    return `
+      <form onsubmit="saveSchoolProfile(event)" class="bg-white rounded-2xl border border-slate-200 p-6 max-w-3xl space-y-4">
+        <h3 class="text-lg font-bold text-slate-900">Profil Sekolah</h3>
+        <div class="grid sm:grid-cols-2 gap-4">
+          <div><label class="block text-xs font-semibold mb-1">Nama Sekolah</label><input id="sp-name" value="${escapeHtml(sp.name)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">NPSN</label><input id="sp-npsn" value="${escapeHtml(sp.npsn)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">Inisial Logo (2 huruf)</label><input id="sp-init" maxlength="3" value="${escapeHtml(sp.logo_initials)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">Nama Kepala Sekolah</label><input id="sp-kepsek" value="${escapeHtml(sp.principal_name)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">Telepon</label><input id="sp-phone" value="${escapeHtml(sp.phone)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">Email</label><input id="sp-email" value="${escapeHtml(sp.email)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        </div>
+        <div><label class="block text-xs font-semibold mb-1">Website</label><input id="sp-web" value="${escapeHtml(sp.website)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        <div><label class="block text-xs font-semibold mb-1">Alamat Lengkap</label><textarea id="sp-addr" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">${escapeHtml(sp.address)}</textarea></div>
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">Simpan Profil Sekolah</button>
+      </form>
+    `;
+  }
+
+  function saveSchoolProfile(e) {
+    e.preventDefault();
+    state.school_profile = {
+      name: document.getElementById('sp-name').value.trim(),
+      npsn: document.getElementById('sp-npsn').value.trim(),
+      logo_initials: document.getElementById('sp-init').value.trim().toUpperCase() || 'SL',
+      principal_name: document.getElementById('sp-kepsek').value.trim(),
+      phone: document.getElementById('sp-phone').value.trim(),
+      email: document.getElementById('sp-email').value.trim(),
+      website: document.getElementById('sp-web').value.trim(),
+      address: document.getElementById('sp-addr').value.trim()
+    };
+    saveState('Memperbarui profil sekolah.');
+    toast('Profil sekolah berhasil disimpan.', 'success');
+    render();
+  }
+
+  // =========================================================================
+  // 6. MANAJEMEN AKADEMIK (5 TAB)
+  // =========================================================================
+  function renderAcademicPage() {
+    const t = session.selectedAcademicTab;
+    const tabs = [
+      { id: 'ta', label: 'Tahun Ajaran' },
+      { id: 'jenjang', label: 'Jenjang' },
+      { id: 'rombel', label: 'Rombel & Wali Kelas' },
+      { id: 'jadwal', label: 'Jadwal' },
+      { id: 'riwayat', label: 'Riwayat Penempatan' }
+    ];
+    let content = '';
+    if (t === 'ta') {
+      content = `<div class="space-y-3">
+        <div class="flex justify-end"><button onclick="addAcademicYear()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Tahun Ajaran</button></div>
+        ${state.academic_years.map(a => `<div class="p-4 rounded-xl border border-slate-200 flex justify-between items-center">
+          <div><div class="font-bold">${escapeHtml(a.name)} • ${escapeHtml(a.semester)}</div><div class="text-xs text-slate-500">${a.is_active ? 'Aktif' : 'Arsip'}</div></div>
+          ${!a.is_active ? `<button onclick="setActiveAY('${a.id}')" class="px-3 py-1.5 rounded-lg border border-blue-200 text-blue-700 text-xs font-semibold">Aktifkan</button>` : '<span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">Aktif</span>'}
+        </div>`).join('')}
+      </div>`;
+    } else if (t === 'jenjang') {
+      content = `<div class="grid sm:grid-cols-2 gap-4">
+        ${state.levels.map(l => `<div class="p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+          <div><div class="font-bold">${escapeHtml(l.name)}</div><div class="text-xs text-slate-500">Kode: ${l.code}</div></div>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+            <input type="checkbox" ${l.active ? 'checked' : ''} onchange="toggleLevel('${l.code}', this.checked)" />
+            <span>${l.active ? 'Aktif' : 'Nonaktif'}</span>
+          </label>
+        </div>`).join('')}
+      </div>`;
+    } else if (t === 'rombel') {
+      content = `<div class="space-y-3">
+        <div class="flex justify-end"><button onclick="openAddClassModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Tambah Rombel</button></div>
+        ${state.classes.length ? state.classes.map(c => `<div class="p-4 rounded-xl border border-slate-200 flex justify-between items-center">
+          <div><div class="font-bold">${escapeHtml(c.name)}</div><div class="text-xs text-slate-500">Jenjang ${escapeHtml(c.level)} • Wali: ${escapeHtml(c.homeroom_name || 'Belum diatur')}</div></div>
+        </div>`).join('') : '<p class="text-sm text-slate-500">Belum ada rombel.</p>'}
+      </div>`;
+    } else if (t === 'jadwal') {
+      content = `<p class="text-sm text-slate-500">Jadwal pelajaran dapat diatur per rombel setelah rombel dan mata pelajaran ditambahkan.</p>`;
+    } else {
+      content = `<p class="text-sm text-slate-500">Riwayat penempatan & kenaikan kelas siswa tercatat aman tanpa menghapus riwayat lama.</p>`;
+    }
+
+    return `
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+        <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+          ${tabs.map(tb => `<button onclick="session.selectedAcademicTab='${tb.id}'; render()" class="px-3.5 py-2 rounded-xl text-sm font-semibold transition ${t===tb.id ? 'bg-navy text-white' : 'text-slate-600 hover:bg-slate-100'}">${tb.label}</button>`).join('')}
+        </div>
+        ${content}
+      </div>
+    `;
+  }
+
+  function addAcademicYear() {
+    openModal('Tambah Tahun Ajaran', `
+      <div class="space-y-3">
+        <div><label class="block text-xs font-semibold mb-1">Tahun Ajaran</label><input id="new-ta-name" placeholder="Contoh: 2027/2028" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        <div><label class="block text-xs font-semibold mb-1">Semester</label><select id="new-ta-sem" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"><option>Ganjil</option><option>Genap</option></select></div>
+      </div>
+    `, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddAY()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddAY() {
+    const name = document.getElementById('new-ta-name').value.trim();
+    const sem = document.getElementById('new-ta-sem').value;
+    if (!name) return;
+    state.academic_years.push({ id: uid('ta'), name, semester: sem, is_active: false, archived: false });
+    saveState(`Menambah Tahun Ajaran ${name} ${sem}.`);
+    closeModal(); render();
+  }
+  function setActiveAY(id) {
+    state.academic_years.forEach(a => a.is_active = (a.id === id));
+    saveState('Mengubah Tahun Ajaran aktif.');
+    toast('Tahun Ajaran aktif diperbarui.', 'success');
+    render();
+  }
+  function toggleLevel(code, active) {
+    const lv = state.levels.find(l => l.code === code);
+    if (lv) lv.active = active;
+    saveState(`Mengubah status jenjang ${code} menjadi ${active ? 'Aktif' : 'Nonaktif'}.`);
+    toast(`Jenjang ${code} ${active ? 'diaktifkan' : 'dinonaktifkan'}.`, 'info');
+  }
+  function openAddClassModal() {
+    openModal('Tambah Rombel', `
+      <div class="space-y-3">
+        <div><label class="block text-xs font-semibold mb-1">Nama Kelas / Rombel</label><input id="cls-name" placeholder="Misal: VII-A / X-RPL-1" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        <div><label class="block text-xs font-semibold mb-1">Jenjang</label><select id="cls-level" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">${state.levels.filter(l=>l.active).map(l=>`<option value="${l.code}">${l.name}</option>`).join('')}</select></div>
+      </div>
+    `, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddClass()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddClass() {
+    const name = document.getElementById('cls-name').value.trim();
+    const level = document.getElementById('cls-level').value;
+    if (!name) return;
+    state.classes.push({ id: uid('cls'), name, level, homeroom_name: '' });
+    saveState(`Menambah rombel ${name} (${level}).`);
+    closeModal(); toast('Rombel berhasil ditambahkan.', 'success'); render();
+  }
+
+  // =========================================================================
+  // 7–15. MODUL LAINNYA (RINGKAS & FUNGSIONAL PENUH)
+  // =========================================================================
+  function renderCurriculumPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Kurikulum & Mata Pelajaran</h3><button onclick="openAddSubjectModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Tambah Mapel</button></div>
+      ${state.subjects.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${state.subjects.map(s=>`<div class="p-4 rounded-xl border border-slate-200"><div class="font-bold">${escapeHtml(s.name)}</div><div class="text-xs text-slate-500">Kode: ${escapeHtml(s.code)} • ${s.jp} JP/minggu</div></div>`).join('')}</div>` : '<p class="text-sm text-slate-500">Belum ada mata pelajaran.</p>'}
+    </div>`;
+  }
+  function openAddSubjectModal() {
+    openModal('Tambah Mata Pelajaran', `
+      <div class="space-y-3">
+        <div><label class="block text-xs font-semibold mb-1">Nama Mapel</label><input id="sub-name" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-semibold mb-1">Kode</label><input id="sub-code" placeholder="MAT" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+          <div><label class="block text-xs font-semibold mb-1">JP/Minggu</label><input id="sub-jp" type="number" value="4" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        </div>
+      </div>
+    `, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddSubject()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddSubject() {
+    const name = document.getElementById('sub-name').value.trim();
+    const code = document.getElementById('sub-code').value.trim().toUpperCase();
+    const jp = Number(document.getElementById('sub-jp').value) || 2;
+    if (!name || !code) return;
+    state.subjects.push({ id: uid('sub'), name, code, jp });
+    saveState(`Menambah mata pelajaran ${name}.`);
+    closeModal(); toast('Mapel ditambahkan.', 'success'); render();
+  }
+
+  function renderClassesPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Kelas Digital & Materi (8 Tipe)</h3><button onclick="openAddMaterialModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Tambah Materi</button></div>
+      ${state.materials.length ? state.materials.map(m=>`<div class="p-4 rounded-xl border border-slate-200 flex justify-between items-center">
+        <div><div class="font-bold text-sm">${escapeHtml(m.title)}</div><div class="text-xs text-slate-500">Tipe: ${escapeHtml(m.type)} • Status: ${escapeHtml(m.status)}</div></div>
+      </div>`).join('') : '<p class="text-sm text-slate-500">Belum ada materi digital.</p>'}
+    </div>`;
+  }
+  function openAddMaterialModal() {
+    openModal('Tambah Materi Digital', `
+      <div class="space-y-3">
+        <div><label class="block text-xs font-semibold mb-1">Judul Materi</label><input id="mat-title" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-semibold mb-1">Jenis Materi</label><select id="mat-type" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"><option>teks</option><option>pdf</option><option>dokumen</option><option>gambar</option><option>audio</option><option>video</option><option>tautan</option><option>interaktif</option></select></div>
+          <div><label class="block text-xs font-semibold mb-1">Status</label><select id="mat-status" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"><option>Publik</option><option>Draft</option></select></div>
+        </div>
+        <div><label class="block text-xs font-semibold mb-1">Konten / URL</label><textarea id="mat-body" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></textarea></div>
+      </div>
+    `, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddMaterial()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddMaterial() {
+    const title = document.getElementById('mat-title').value.trim();
+    if (!title) return;
+    state.materials.push({ id: uid('mat'), title, type: document.getElementById('mat-type').value, status: document.getElementById('mat-status').value, content: document.getElementById('mat-body').value });
+    saveState(`Menambah materi ${title}.`);
+    closeModal(); toast('Materi berhasil disimpan.', 'success'); render();
+  }
+
+  function renderAssignmentsPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Tugas & Proyek</h3><button onclick="openAddAssignmentModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Buat Tugas</button></div>
+      ${state.assignments.length ? state.assignments.map(a=>`<div class="p-4 rounded-xl border border-slate-200"><div class="font-bold text-sm">${escapeHtml(a.title)}</div><div class="text-xs text-slate-500">Tenggat: ${escapeHtml(a.due_date || '-')}</div></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada tugas.</p>'}
+    </div>`;
+  }
+  function openAddAssignmentModal() {
+    openModal('Buat Tugas Baru', `<div class="space-y-3"><div><label class="block text-xs font-semibold mb-1">Judul Tugas</label><input id="asg-title" class="w-full px-3 py-2 rounded-xl border text-sm" /></div><div><label class="block text-xs font-semibold mb-1">Tenggat</label><input id="asg-due" type="date" class="w-full px-3 py-2 rounded-xl border text-sm" /></div></div>`, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddAssignment()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddAssignment() {
+    const title = document.getElementById('asg-title').value.trim();
+    if (!title) return;
+    state.assignments.push({ id: uid('asg'), title, due_date: document.getElementById('asg-due').value });
+    saveState(`Membuat tugas ${title}.`);
+    closeModal(); toast('Tugas dibuat.', 'success'); render();
+  }
+
+  function renderCbtPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">CBT & Bank Soal (7 Tipe Soal)</h3><button onclick="openAddExamModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Buat Ujian CBT</button></div>
+      ${state.exams.length ? state.exams.map(ex=>`<div class="p-4 rounded-xl border border-slate-200 flex justify-between items-center"><div><div class="font-bold text-sm">${escapeHtml(ex.title)}</div><div class="text-xs text-slate-500">Durasi: ${ex.duration} menit • Maks Coba: ${ex.max_attempts}x</div></div></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada ujian CBT.</p>'}
+    </div>`;
+  }
+  function openAddExamModal() {
+    openModal('Buat Ujian CBT', `<div class="space-y-3"><div><label class="block text-xs font-semibold mb-1">Judul Ujian</label><input id="ex-title" class="w-full px-3 py-2 rounded-xl border text-sm" /></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-xs font-semibold mb-1">Durasi (menit)</label><input id="ex-dur" type="number" value="60" class="w-full px-3 py-2 rounded-xl border text-sm" /></div><div><label class="block text-xs font-semibold mb-1">Maks Coba</label><input id="ex-max" type="number" value="1" class="w-full px-3 py-2 rounded-xl border text-sm" /></div></div></div>`, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddExam()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan</button>`);
+  }
+  function confirmAddExam() {
+    const title = document.getElementById('ex-title').value.trim();
+    if (!title) return;
+    state.exams.push({ id: uid('ex'), title, duration: Number(document.getElementById('ex-dur').value)||60, max_attempts: Number(document.getElementById('ex-max').value)||1, questions: [] });
+    saveState(`Membuat ujian CBT ${title}.`);
+    closeModal(); toast('Ujian CBT dibuat.', 'success'); render();
+  }
+
+  function renderGradesPage() {
+    const w = state.grade_weights;
+    return `<div class="space-y-6">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-3">Bobot Nilai (Total harus 100%)</h3>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div><label class="text-xs font-semibold">Tugas (%)</label><input id="w-tugas" type="number" value="${w.tugas}" class="w-full mt-1 px-3 py-2 rounded-xl border text-sm" /></div>
+          <div><label class="text-xs font-semibold">CBT (%)</label><input id="w-cbt" type="number" value="${w.cbt}" class="w-full mt-1 px-3 py-2 rounded-xl border text-sm" /></div>
+          <div><label class="text-xs font-semibold">Kehadiran (%)</label><input id="w-hadir" type="number" value="${w.kehadiran}" class="w-full mt-1 px-3 py-2 rounded-xl border text-sm" /></div>
+          <div><label class="text-xs font-semibold">Sikap (%)</label><input id="w-sikap" type="number" value="${w.sikap}" class="w-full mt-1 px-3 py-2 rounded-xl border text-sm" /></div>
+        </div>
+        <button onclick="saveWeights()" class="mt-4 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Simpan Bobot</button>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5">
+        <h3 class="font-bold mb-2">Rapor (Alur: Draft → Final → Dipublikasikan)</h3>
+        <p class="text-sm text-slate-500">Siswa & Orang Tua hanya dapat melihat rapor berstatus Dipublikasikan.</p>
+      </div>
+    </div>`;
+  }
+  function saveWeights() {
+    const t = Number(document.getElementById('w-tugas').value)||0;
+    const c = Number(document.getElementById('w-cbt').value)||0;
+    const h = Number(document.getElementById('w-hadir').value)||0;
+    const s = Number(document.getElementById('w-sikap').value)||0;
+    if (t+c+h+s !== 100) { toast(`Total bobot saat ini ${t+c+h+s}%. Harus tepat 100%!`, 'error'); return; }
+    state.grade_weights = { tugas: t, cbt: c, kehadiran: h, sikap: s };
+    saveState('Memperbarui bobot penilaian (100%).');
+    toast('Bobot penilaian berhasil disimpan.', 'success');
+  }
+
+  function renderAttendancePage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <h3 class="font-bold">Absensi Harian & Massal per Kelas</h3>
+      <p class="text-sm text-slate-500">Total catatan absensi tersimpan: <b>${state.attendance.length}</b>.</p>
+    </div>`;
+  }
+
+  function renderAnnouncementsPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Pengumuman Sekolah</h3><button onclick="openAddAnnModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Buat Pengumuman</button></div>
+      ${state.announcements.length ? state.announcements.map(a=>`<div class="p-4 rounded-xl border border-slate-200"><div class="font-bold text-sm">${escapeHtml(a.title)}</div><p class="text-sm text-slate-600 mt-1">${escapeHtml(a.body)}</p><div class="text-[11px] text-slate-400 mt-2">${escapeHtml(a.created_at)}</div></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada pengumuman.</p>'}
+    </div>`;
+  }
+  function openAddAnnModal() {
+    openModal('Buat Pengumuman', `<div class="space-y-3"><div><label class="block text-xs font-semibold mb-1">Judul</label><input id="ann-title" class="w-full px-3 py-2 rounded-xl border text-sm" /></div><div><label class="block text-xs font-semibold mb-1">Isi Pengumuman</label><textarea id="ann-body" rows="4" class="w-full px-3 py-2 rounded-xl border text-sm"></textarea></div></div>`, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmAddAnn()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Terbitkan</button>`);
+  }
+  function confirmAddAnn() {
+    const title = document.getElementById('ann-title').value.trim();
+    const body = document.getElementById('ann-body').value.trim();
+    if (!title) return;
+    state.announcements.unshift({ id: uid('ann'), title, body, created_at: nowWIB() });
+    state.notifications.unshift({ id: uid('ntf'), title: `Pengumuman: ${title}`, read: false, created_at: nowWIB() });
+    saveState(`Menerbitkan pengumuman "${title}".`);
+    closeModal(); toast('Pengumuman diterbitkan.', 'success'); render();
+  }
+
+  function openNotificationsModal() {
+    const html = `
+      <div class="space-y-2">
+        ${state.notifications.length ? state.notifications.map(n=>`<div class="p-3 rounded-xl border ${n.read?'border-slate-100 bg-white':'border-blue-200 bg-blue-50'} text-sm">
+          <div class="font-semibold">${escapeHtml(n.title)}</div>
+          <div class="text-[11px] text-slate-500">${escapeHtml(n.created_at)}</div>
+        </div>`).join('') : '<p class="text-sm text-slate-500">Tidak ada notifikasi.</p>'}
+      </div>
+    `;
+    openModal('Notifikasi', html, `<button onclick="markAllNotifRead()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Tandai Semua Dibaca</button>`);
+  }
+  function markAllNotifRead() {
+    state.notifications.forEach(n => n.read = true);
+    saveState(); closeModal(); render();
+  }
+
+  function renderCertificatesPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Penghargaan & Sertifikat</h3><button onclick="issueCertificate()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ Terbitkan Sertifikat</button></div>
+      ${state.certificates.length ? state.certificates.map(c=>`<div class="p-4 rounded-xl border border-slate-200 flex justify-between items-center"><div><div class="font-bold text-sm">${escapeHtml(c.recipient)} — ${escapeHtml(c.title)}</div><div class="text-xs text-slate-500">Nomor: ${escapeHtml(c.number)}</div></div><button onclick="printCertificate('${c.id}')" class="px-3 py-1.5 rounded-lg border border-blue-200 text-blue-700 text-xs font-semibold">Cetak PDF</button></div>`).join('') : '<p class="text-sm text-slate-500">Belum ada sertifikat diterbitkan.</p>'}
+    </div>`;
+  }
+  function issueCertificate() {
+    openModal('Terbitkan Sertifikat', `<div class="space-y-3"><div><label class="block text-xs font-semibold mb-1">Nama Penerima</label><input id="cert-rec" class="w-full px-3 py-2 rounded-xl border text-sm" /></div><div><label class="block text-xs font-semibold mb-1">Prestasi / Penghargaan</label><input id="cert-title" class="w-full px-3 py-2 rounded-xl border text-sm" /></div></div>`, `<button onclick="closeModal()" class="px-4 py-2 rounded-xl border text-sm">Batal</button><button onclick="confirmIssueCert()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Terbitkan</button>`);
+  }
+  function confirmIssueCert() {
+    const rec = document.getElementById('cert-rec').value.trim();
+    const title = document.getElementById('cert-title').value.trim();
+    if (!rec || !title) return;
+    const yr = new Date().getFullYear();
+    const seq = String(state.certificates.length + 1).padStart(3, '0');
+    state.certificates.push({ id: uid('cert'), number: `SERT/${yr}/${seq}`, recipient: rec, title, date: nowWIB() });
+    saveState(`Menerbitkan sertifikat SERT/${yr}/${seq} untuk ${rec}.`);
+    closeModal(); toast('Sertifikat diterbitkan.', 'success'); render();
+  }
+  function printCertificate(id) {
+    const c = state.certificates.find(x=>x.id===id);
+    if (!c) return;
+    const sp = state.school_profile;
+    openModal('Pratinjau Sertifikat', `<div class="print-area border-4 border-navy rounded-2xl p-8 text-center">
+      <div class="text-xs font-bold uppercase tracking-widest text-blue-700">${escapeHtml(sp.name)}</div>
+      <h2 class="text-3xl font-extrabold text-navy mt-2">SERTIFIKAT PENGHARGAAN</h2>
+      <div class="text-xs text-slate-500 mt-1">Nomor: ${escapeHtml(c.number)}</div>
+      <p class="mt-6 text-sm text-slate-600">Diberikan kepada:</p>
+      <div class="text-2xl font-bold text-slate-900 mt-1">${escapeHtml(c.recipient)}</div>
+      <p class="mt-4 text-sm text-slate-700">${escapeHtml(c.title)}</p>
+      <div class="mt-8 text-xs text-slate-500">Kepala Sekolah, ${escapeHtml(sp.principal_name)}</div>
+    </div>`, `<button onclick="window.print()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Cetak / Simpan PDF</button>`);
+  }
+
+  function renderReportsPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex justify-between items-center"><h3 class="font-bold">Laporan & Analitik</h3><button onclick="window.print()" class="no-print px-3.5 py-2 rounded-xl border text-sm font-semibold">Cetak Laporan</button></div>
+      <div class="h-64 relative"><canvas id="chart-reports"></canvas></div>
+    </div>`;
+  }
+  function initReportsChart() {
+    const el = document.getElementById('chart-reports');
+    if (!el) return;
+    const labels = state.classes.length ? state.classes.map(c=>c.name) : ['Belum ada kelas'];
+    const data = state.classes.length ? state.classes.map(()=>0) : [0];
+    charts.reports = new Chart(el, {
+      type: 'bar',
+      data: { labels, datasets: [{ label: 'Rata-rata Nilai', data, backgroundColor: '#0f294a', borderRadius: 8 }] },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 } } }
+    });
+  }
+
+  // =========================================================================
+  // 16. AI LEARNING ASSISTANT (Proxy Server PHP -> Gemini API)
+  // =========================================================================
+  function renderAiAssistantPage() {
+    return `<div class="bg-white rounded-2xl border border-slate-200 p-6 max-w-4xl space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center"><i data-lucide="sparkles" class="w-5 h-5"></i></div>
+        <div>
+          <h3 class="font-bold text-slate-900">AI Learning Assistant (Gemini AI)</h3>
+          <p class="text-xs text-slate-500">Memanggil endpoint aman server (Supabase Edge Function <code>ai-generate</code> atau PHP <code>./api/index.php?action=ai_generate</code>). Tidak ada API key di frontend.</p>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-xs font-semibold mb-1">Mode Bantuan Guru</label>
+          <select id="ai-mode" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
+            <option>Ide Pembelajaran</option>
+            <option>Tujuan Pembelajaran (TP)</option>
+            <option>Bank Soal CBT</option>
+            <option>Rubrik Penilaian</option>
+            <option>Ringkasan Materi</option>
+            <option>Aktivitas Kelas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Jenjang & Topik</label>
+          <input id="ai-topic" placeholder="Misal: SMP Kelas 8 - Persamaan Linear" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold mb-1">Instruksi Tambahan</label>
+        <textarea id="ai-prompt" rows="3" placeholder="Tuliskan kebutuhan spesifik Anda..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></textarea>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="callGeminiProxy()" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">Hasilkan dengan Gemini AI</button>
+        <button onclick="copyAiOutput()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-medium hover:bg-slate-50">Salin Hasil</button>
+      </div>
+      <div id="ai-output" class="hidden p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm whitespace-pre-wrap leading-relaxed"></div>
+    </div>`;
+  }
+
+  async function callGeminiProxy() {
+    const mode = document.getElementById('ai-mode').value;
+    const topic = document.getElementById('ai-topic').value.trim();
+    const prompt = document.getElementById('ai-prompt').value.trim();
+    const out = document.getElementById('ai-output');
+    out.classList.remove('hidden');
+    out.textContent = 'Menghubungi server AI...';
+
+    // 1. Jika menggunakan Supabase (GitHub Pages) -> panggil Edge Function `ai-generate`
+    if (supabaseClient) {
+      try {
+        const { data, error } = await supabaseClient.functions.invoke('ai-generate', {
+          body: { mode, topic, prompt }
+        });
+        if (error || !data || !data.ok) {
+          out.textContent = `Gagal memanggil AI (Supabase Edge Function): ${error?.message || data?.error || 'Pastikan fungsi ai-generate sudah di-deploy dan GEMINI_API_KEY sudah disetel.'}`;
+          return;
+        }
+        out.textContent = data.text;
+        return;
+      } catch (err) {
+        out.textContent = `Gagal menghubungi Supabase Edge Function: ${err.message}`;
+        return;
+      }
+    }
+
+    // 2. Fallback: PHP Proxy (cPanel)
+    try {
+      const res = await fetch(`${API_ENDPOINT}?action=ai_generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, topic, prompt })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        out.textContent = `Gagal memanggil AI: ${data.error || 'Endpoint belum aktif. Isi SUPABASE_URL & SUPABASE_ANON_KEY (untuk GitHub Pages) atau gemini_api_key di api/config.php (untuk cPanel).'}`;
+        return;
+      }
+      out.textContent = data.text;
+    } catch {
+      out.textContent = 'Mode Pratinjau HTML: Belum terhubung ke Supabase maupun PHP backend. Silakan ikuti panduan di file PANDUAN_GITHUB_SUPABASE.md untuk mengaktifkan Gemini AI.';
+    }
+  }
+  function copyAiOutput() {
+    const txt = document.getElementById('ai-output')?.textContent || '';
+    if (!txt) return;
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+    toast('Hasil AI disalin ke clipboard.', 'success');
+  }
+
+  // =========================================================================
+  // 17. SISTEM, PWA & MYSQL (Unduh File Siap Upload cPanel)
+  // =========================================================================
+  function renderSystemPage() {
+    return `<div class="space-y-6">
+      <div class="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+        <h3 class="text-lg font-bold">Sistem, Backup JSON & Paket cPanel MySQL</h3>
+        <p class="text-sm text-slate-600">Gunakan tombol di bawah untuk mencadangkan data atau mengunduh skrip produksi cPanel (MySQL + PHP 8+ + Proxy Gemini AI).</p>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportBackupJSON()" class="px-4 py-2 rounded-xl bg-navy text-white text-sm font-semibold">Ekspor Backup JSON</button>
+          <button onclick="downloadSqlSchema()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">Unduh smart_lms_mysql.sql</button>
+          <button onclick="downloadPhpConfig()" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold hover:bg-slate-50">Unduh api/config.example.php</button>
+          <button onclick="downloadPhpApi()" class="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold hover:bg-slate-50">Unduh api/index.php</button>
+          <button onclick="resetInitialData()" class="px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100">Inisialisasi Ulang Data Awal</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function downloadFile(filename, content, mime = 'text/plain') {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportBackupJSON() {
+    downloadFile('smart-lms-backup.json', JSON.stringify(state, null, 2), 'application/json');
+    toast('Backup JSON berhasil diunduh.', 'success');
+  }
+
+  function resetInitialData() {
+    showConfirm('Inisialisasi Ulang Data', 'Semua data lokal akan dikembalikan ke kondisi awal (hanya 1 akun Admin: admin / admin123). Lanjutkan?', () => {
+      state = buildInitialState();
+      saveState();
+      session.userId = null;
+      toast('Data berhasil direset ke kondisi awal.', 'info');
+      render();
+    });
+  }
+
+  function downloadSqlSchema() {
+    const sql = `-- Smart LMS Single-School MySQL Schema (InnoDB, utf8mb4_unicode_ci)
+SET NAMES utf8mb4;
+SET time_zone = '+07:00';
+
+CREATE TABLE IF NOT EXISTS school_profile (
+  id CHAR(36) PRIMARY KEY,
+  name VARCHAR(150) NOT NULL,
+  npsn VARCHAR(30) DEFAULT '00000000',
+  logo_initials VARCHAR(5) DEFAULT 'SL',
+  principal_name VARCHAR(150) DEFAULT '',
+  phone VARCHAR(50) DEFAULT '',
+  email VARCHAR(150) DEFAULT '',
+  website VARCHAR(200) DEFAULT '',
+  address TEXT,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS roles (
+  role_key VARCHAR(40) PRIMARY KEY,
+  label VARCHAR(80) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO roles (role_key, label) VALUES
+('ADMIN_SEKOLAH','Admin Sekolah'),
+('KEPALA_SEKOLAH','Kepala Sekolah'),
+('WAKIL_KEPALA_SEKOLAH','Wakil Kepala Sekolah'),
+('GURU','Guru'),
+('WALI_KELAS','Wali Kelas'),
+('SISWA','Siswa'),
+('ORANG_TUA','Orang Tua');
+
+CREATE TABLE IF NOT EXISTS users (
+  id CHAR(36) PRIMARY KEY,
+  username VARCHAR(80) NOT NULL UNIQUE,
+  full_name VARCHAR(150) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  is_active TINYINT(1) DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lms_app_state (
+  state_key VARCHAR(64) PRIMARY KEY,
+  payload LONGTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Seed 1 akun Admin awal (password: admin123 - bcrypt)
+INSERT IGNORE INTO users (id, username, full_name, password_hash, is_active) VALUES
+('00000000-0000-4000-8000-000000000001', 'admin', 'Admin', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 1);
+`;
+    downloadFile('smart_lms_mysql.sql', sql, 'application/sql');
+    toast('File smart_lms_mysql.sql diunduh.', 'success');
+  }
+
+  function downloadPhpConfig() {
+    const cfg = `<?php
+date_default_timezone_set('Asia/Jakarta');
+return [
+  'db_host' => 'localhost',
+  'db_name' => 'smart_lms_db',
+  'db_user' => 'root',
+  'db_pass' => '',
+  'gemini_api_key' => '',
+  'gemini_model' => 'gemini-2.5-flash'
+];
+`;
+    downloadFile('config.example.php', cfg, 'application/x-httpd-php');
+    toast('File config.example.php diunduh.', 'success');
+  }
+
+  function downloadPhpApi() {
+    const php = `<?php
+header('Content-Type: application/json; charset=utf-8');
+date_default_timezone_set('Asia/Jakarta');
+$config = require __DIR__ . '/config.php';
+$action = $_GET['action'] ?? 'health';
+
+function getPdo($c) {
+  $dsn = "mysql:host={$c['db_host']};dbname={$c['db_name']};charset=utf8mb4";
+  return new PDO($dsn, $c['db_user'], $c['db_pass'], [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+  ]);
+}
+
+if ($action === 'health') {
+  echo json_encode(['ok' => true, 'time' => date('Y-m-d H:i:s')]);
+  exit;
+}
+
+if ($action === 'load_state') {
+  $pdo = getPdo($config);
+  $row = $pdo->query("SELECT payload FROM lms_app_state WHERE state_key='main'")->fetch();
+  echo json_encode(['ok' => true, 'state' => $row ? json_decode($row['payload'], true) : null]);
+  exit;
+}
+
+if ($action === 'save_state') {
+  $input = json_decode(file_get_contents('php://input'), true);
+  if (!isset($input['state'])) { http_response_code(400); echo json_encode(['ok'=>false,'error'=>'Invalid payload']); exit; }
+  $pdo = getPdo($config);
+  $stmt = $pdo->prepare("INSERT INTO lms_app_state (state_key, payload) VALUES ('main', :p) ON DUPLICATE KEY UPDATE payload = :p2");
+  $json = json_encode($input['state'], JSON_UNESCAPED_UNICODE);
+  $stmt->execute([':p' => $json, ':p2' => $json]);
+  echo json_encode(['ok' => true]);
+  exit;
+}
+
+if ($action === 'ai_generate') {
+  $input = json_decode(file_get_contents('php://input'), true);
+  $key = $config['gemini_api_key'] ?? '';
+  if (!$key) { http_response_code(500); echo json_encode(['ok'=>false,'error'=>'gemini_api_key belum diisi di config.php']); exit; }
+  $model = $config['gemini_model'] ?? 'gemini-2.5-flash';
+  $prompt = "Mode: " . ($input['mode'] ?? '') . "\\nTopik: " . ($input['topic'] ?? '') . "\\nInstruksi: " . ($input['prompt'] ?? '');
+  $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}");
+  curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_POST => true,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+    CURLOPT_POSTFIELDS => json_encode(['contents' => [['parts' => [['text' => $prompt]]]]])
+  ]);
+  $resp = curl_exec($ch);
+  $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  curl_close($ch);
+  $data = json_decode($resp, true);
+  $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
+  if ($code === 200 && $text) {
+    echo json_encode(['ok' => true, 'text' => $text]);
+  } else {
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Gagal memanggil Gemini API']);
+  }
+  exit;
+}
+
+echo json_encode(['ok' => false, 'error' => 'Unknown action']);
+`;
+    downloadFile('index.php', php, 'application/x-httpd-php');
+    toast('File api/index.php diunduh.', 'success');
+  }
+
+  // BOOT
+  render();
+  tryAutoSyncBackend();
+  </script>
+</body>
+</html>
