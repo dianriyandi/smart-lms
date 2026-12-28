@@ -1563,7 +1563,7 @@ if (!res.ok || !data.ok) {
 }
 out.textContent = data.text;
 if (copyBtn) copyBtn.classList.remove('hidden');
-showToast('Konten AI berhasil dibuat!', 'success');
+if (typeof showToast === 'function') showToast('Konten AI berhasil dibuat!', 'success');
         return;
       } catch (err) {
         out.textContent = `Gagal menghubungi Supabase Edge Function: ${err.message}`;
