@@ -242,18 +242,23 @@
     };
   }
 
-  function loadLocalState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.users) && parsed.users.length) {
-          return parsed;
-        }
+function loadLocalState() {
+  let s = buildInitialState();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.users) && parsed.users.length) {
+        s = parsed;
       }
-    } catch {}
-    return buildInitialState();
-  }
+    }
+  } catch {}
+  try {
+    const savedSession = localStorage.getItem(SESSION_KEY);
+    if (savedSession) s.session = JSON.parse(savedSession);
+  } catch {}
+  return s;
+}
 
   let state = loadLocalState();
   let session = {
