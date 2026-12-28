@@ -320,7 +320,7 @@ function loadLocalState() {
 
   async function tryAutoSyncBackend() {
     // 1. Prioritas: Supabase (untuk hosting GitHub Pages)
-    if (supabaseClient) {
+if (supabaseClient) {
       try {
         const { data, error } = await supabaseClient
           .from('lms_app_state')
@@ -330,7 +330,11 @@ function loadLocalState() {
         if (!error) {
           session.syncMode = 'supabase';
           if (data && data.payload && Array.isArray(data.payload.users) && data.payload.users.length) {
+            const currentSession = state.session;
             state = data.payload;
+            if (currentSession && currentSession.userId) {
+              state.session = currentSession;
+            }
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           }
           render();
