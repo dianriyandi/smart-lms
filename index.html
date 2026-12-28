@@ -275,6 +275,17 @@ function loadLocalState() {
     examTimerInterval: null,
     syncMode: 'local'
   };
+try {
+    const savedSession = localStorage.getItem(SESSION_KEY);
+    if (savedSession) {
+      const parsedSession = JSON.parse(savedSession);
+      if (parsedSession && parsedSession.userId) {
+        session.userId = parsedSession.userId;
+        session.activeRole = parsedSession.activeRole;
+      }
+    }
+  } catch {}
+  
   let charts = {};
 
   function saveState(logMessage = '') {
@@ -458,8 +469,7 @@ if (supabaseClient) {
     }
     return user.password_hash === plain;
   }
-
-  function handleLoginSubmit(e) {
+function handleLoginSubmit(e) {
     e.preventDefault();
     const uInput = document.getElementById('login-username').value.trim();
     const pInput = document.getElementById('login-password').value;
@@ -480,18 +490,20 @@ if (supabaseClient) {
     session.userId = user.id;
     session.activeRole = (user.roles && user.roles[0]) || 'SISWA';
     session.currentPage = 'dashboard';
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: session.userId, activeRole: session.activeRole })); } catch {}
     saveState(`Login ke sistem sebagai ${getRoleLabel(session.activeRole)}.`);
     toast(`Selamat datang, ${user.full_name}!`, 'success');
     render();
   }
 
-  function handleLogout() {
+function handleLogout() {
     showConfirm('Keluar Sistem', 'Apakah Anda yakin ingin keluar dari sesi Smart LMS?', () => {
       if (session.examTimerInterval) clearInterval(session.examTimerInterval);
       saveState('Logout dari sistem.');
       session.userId = null;
       session.activeRole = null;
       session.currentPage = 'dashboard';
+      try { localStorage.removeItem(SESSION_KEY); } catch {}
       render();
     });
   }
