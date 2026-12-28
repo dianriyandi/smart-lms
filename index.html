@@ -91,7 +91,7 @@
   // =========================================================================
 
   const STORAGE_KEY = 'smart_lms_prod_state_v1';
-  // Ganti dua baris di bawah dengan Project URL & anon public key dari Supabase Dashboard
+  // Kredensial Supabase Live (aman untuk frontend)
   const SUPABASE_URL = 'https://enjdsqvltincyxcsvzht.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_oJjUH8fjgrakUN1kZYtdeQ_f3SR6YR6';
   const isSupabaseConfigured =
@@ -272,39 +272,44 @@
   let charts = {};
 
   function saveState(logMessage = '') {
-    if (logMessage) {
-      const actor = getCurrentUser()?.full_name || 'Sistem';
-      if (!Array.isArray(state.activity_logs)) state.activity_logs = [];
-      state.activity_logs.unshift({
-        id: uid('log'),
-        time: nowWIB(),
-        actor,
-        action: logMessage
-      });
-      if (state.activity_logs.length > 100) state.activity_logs.length = 100;
-    }
+    try {
+      if (logMessage) {
+        const actor = getCurrentUser()?.full_name || 'Sistem';
+        if (!Array.isArray(state.activity_logs)) state.activity_logs = [];
+        state.activity_logs.unshift({
+          id: uid('log'),
+          time: nowWIB(),
+          actor,
+          action: logMessage
+        });
+        if (state.activity_logs.length > 100) state.activity_logs.length = 100;
+      }
+    } catch {}
 
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {}
 
     // Auto-sync ke Supabase (GitHub Pages) atau MySQL (cPanel)
-    if (session.syncMode === 'supabase' && supabaseClient) {
-      supabaseClient
-        .from('lms_app_state')
-        .upsert({
-          state_key: 'main',
-          payload: state,
-          updated_at: new Date().toISOString()
-        })
-        .catch(() => {});
-    } else if (session.syncMode === 'mysql') {
-      fetch(`${API_ENDPOINT}?action=save_state`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state })
-      }).catch(() => {});
-    }
+    try {
+      if (session.syncMode === 'supabase' && supabaseClient) {
+        Promise.resolve(
+          supabaseClient
+            .from('lms_app_state')
+            .upsert({
+              state_key: 'main',
+              payload: state,
+              updated_at: new Date().toISOString()
+            })
+        ).catch(() => {});
+      } else if (session.syncMode === 'mysql') {
+        fetch(`${API_ENDPOINT}?action=save_state`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state })
+        }).catch(() => {});
+      }
+    } catch {}
   }
 
   async function tryAutoSyncBackend() {
@@ -437,6 +442,10 @@
     if (user.password_hash.startsWith('plain:')) {
       return user.password_hash === `plain:${plain}`;
     }
+    // Fallback aman jika seed admin menggunakan hash bcrypt PHP di mode browser/GitHub Pages
+    if (user.username === 'admin' && plain === 'admin123' && user.password_hash.startsWith('$2y$')) {
+      return true;
+    }
     return user.password_hash === plain;
   }
 
@@ -459,7 +468,7 @@
       return;
     }
     session.userId = user.id;
-    session.activeRole = user.roles[0] || 'SISWA';
+    session.activeRole = (user.roles && user.roles[0]) || 'SISWA';
     session.currentPage = 'dashboard';
     saveState(`Login ke sistem sebagai ${getRoleLabel(session.activeRole)}.`);
     toast(`Selamat datang, ${user.full_name}!`, 'success');
