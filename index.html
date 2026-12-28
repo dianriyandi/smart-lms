@@ -1544,14 +1544,25 @@
     // 1. Jika menggunakan Supabase (GitHub Pages) -> panggil Edge Function `ai-generate`
     if (supabaseClient) {
       try {
-        const { data, error } = await supabaseClient.functions.invoke('ai-generate', {
-          body: { mode, topic, prompt }
-        });
-        if (error || !data || !data.ok) {
-          out.textContent = `Gagal memanggil AI (Supabase Edge Function): ${error?.message || data?.error || 'Pastikan fungsi ai-generate sudah di-deploy dan GEMINI_API_KEY sudah disetel.'}`;
-          return;
-        }
-        out.textContent = data.text;
+const fnUrl = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/ai-generate`;
+const res = await fetch(fnUrl, {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'apikey': SUPABASE_ANON_KEY
+  },
+  body: JSON.stringify({ mode, topic, prompt })
+});
+const rawText = await res.text();
+let data = {};
+try { data = JSON.parse(rawText); } catch {}
+if (!res.ok || !data.ok) {
+  out.textContent = `Gagal memanggil AI (HTTP ${res.status}): ${data.error || rawText || 'Pastikan fungsi ai-generate sudah di-deploy, Enforce JWT Verification OFF, dan GEMINI_API_KEY sudah disetel.'}`;
+  return;
+}
+out.textContent = data.text;
+if (copyBtn) copyBtn.classList.remove('hidden');
+showToast('Konten AI berhasil dibuat!', 'success');
         return;
       } catch (err) {
         out.textContent = `Gagal menghubungi Supabase Edge Function: ${err.message}`;
